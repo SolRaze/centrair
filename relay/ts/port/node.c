@@ -1,9 +1,10 @@
-/* Tailscale node for the Relay app: the embedder's whole view of microlink.
+/* Tailscale node for the tsmod sysmodule: the embedder's whole view of microlink.
  *   ts_node_start  after socInit; reads the auth key, starts the engine, returns at once
  *   ts_node_line   one status line for the screen and SITE STAT
  *   ts_node_stop   before socExit
  * Files: <dir>/../tskey auth key (`key tskey-...` or bare, never logged) | <dir>/ node keys and
- * peer cache | <dir>/ts.log every engine line, appended. UDP 9000 echoes, the reachability probe.
+ * peer cache | <dir>/ts.log every engine line, appended, cut to its last LOG_KEEP past LOG_MAX.
+ * UDP 9000 echoes, the reachability probe.
  * serve.c puts ftp.c on the tailnet address: 100.x:5000, PASV 5001-5100. */
 #include <3ds.h>
 
@@ -35,8 +36,30 @@ static char *key;   /* microlink keeps the pointer and re-reads it on every regi
 static bool tcpip_up, sslc_up, ip_set;
 static char why[48] = "off";
 
+#define LOG_MAX  (512 * 1024)
+#define LOG_KEEP (64 * 1024)
+static char log_path[96];
+
+/* Rewrites the log as its last LOG_KEEP from a line start and reopens it for append. Lock held. */
+static void log_trim(void) {
+    static char keep[LOG_KEEP];
+    if (log_file) fclose(log_file);
+    size_t n = 0;
+    FILE *f = fopen(log_path, "rb");
+    if (f) {
+        if (fseek(f, -LOG_KEEP, SEEK_END) != 0) rewind(f);
+        n = fread(keep, 1, sizeof keep, f);
+        fclose(f);
+    }
+    char *start = n == LOG_KEEP ? memchr(keep, '\n', n) : NULL;
+    start = start ? start + 1 : keep;
+    if ((f = fopen(log_path, "wb"))) { fwrite(start, 1, n - (start - keep), f); fclose(f); }
+    log_file = fopen(log_path, "a");
+}
+
 static void log_line(const char *line) {
     LightLock_Lock(&log_lock);
+    if (log_file && ftell(log_file) > LOG_MAX) log_trim();
     if (log_file) { fprintf(log_file, "%llu %s\n", (unsigned long long)os_ms(), line); fflush(log_file); }
     LightLock_Unlock(&log_lock);
 }
@@ -70,9 +93,9 @@ int ts_node_start(const char *dir, const char *key_path, const char *name) {
     if (ml) return 0;
     LightLock_Init(&log_lock);
     mkdir(dir, 0777);
-    char p[96];
-    snprintf(p, sizeof p, "%s/ts.log", dir);
-    log_file = fopen(p, "a");
+    snprintf(log_path, sizeof log_path, "%s/ts.log", dir);
+    log_file = fopen(log_path, "a");
+    if (log_file) { fseek(log_file, 0, SEEK_END); if (ftell(log_file) > LOG_MAX) log_trim(); }
     log_line("node start");
 
     key = read_key(key_path);

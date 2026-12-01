@@ -15,6 +15,7 @@
 
 #include "arm.hpp"
 #include "clock.hpp"
+#include "core.h"
 #include "core.hpp"
 #include "inbox.hpp"
 #include "net.hpp"
@@ -195,6 +196,7 @@ struct Screen {
     unsigned long long rate = 0; // current transfer, bytes per second
     int tunnel = TUNNEL_OFF;
     char tunnelLine[48] = "";
+    bool core = false;           // the core sysmodule runs
 };
 
 // Battery and card space for the header, every few seconds.
@@ -251,6 +253,7 @@ static void drawTop(const Screen& s) {
     } else {
         text(MARGIN, 100, 1.1f, T->dim, "-");
     }
+    text(TOP_W - MARGIN, 108, 0.5f, s.core ? T->white : T->grey, s.core ? "core on" : "core off", C2D_AlignRight);
 
     if (s.tunnel != TUNNEL_OFF)
         text(TOP_W - MARGIN, 152, 0.5f, s.tunnel == TUNNEL_UP ? T->white : T->grey, s.tunnelLine, C2D_AlignRight);
@@ -1020,6 +1023,7 @@ int main(int argc, char* argv[]) {
             s.ip = (u32)gethostid();
             s.state = s.ip ? State::Ready : State::NoWifi;
             wifiPoll(s.wifi);
+            s.core = core_running();
             if (frame % 300 == 0) pollPower(s);
             s.rate = s.ftp.xfer && s.ftp.xfer_done > lastDone ? s.ftp.xfer_done - lastDone : 0;
             lastDone = s.ftp.xfer ? s.ftp.xfer_done : 0;

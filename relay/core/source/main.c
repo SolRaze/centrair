@@ -1,7 +1,7 @@
 /* Relay core: a sysmodule in the base memory region that outlives Relay, HOME and games.
  *
- * Now: sleep denied while it runs, lid-shut dark (backlights and every LED but Wi-Fi off),
- * docked state, and a status file with the heap, storage and power readout.
+ * Now: sleep denied while it runs, lid-shut dark (backlights and every LED but Wi-Fi off) with
+ * Wi-Fi held, docked state, and a status file with the heap, storage and power readout.
  * Started by Relay through pm:app; Luma's loader reads it from CORE_CXI.
  *
  * Constraints: no APT (sysmodules have no applet slot); heap is fixed at HEAP_SIZE out of the
@@ -114,9 +114,38 @@ static void lid_light(void) {
     if (R_SUCCEEDED(mcuHwcInit())) { MCUHWC_SetPowerLedState(LED_NORMAL); mcuHwcExit(); }
 }
 
+/* NDM drops the access point for StreetPass when the lid shuts, even with sleep denied. Held only
+ * while shut: one process owns the exclusive state, and a game's online or local play needs it. */
+static bool wifi_held;
+
+static void wifi_hold(void) {
+    static Result last;
+    bool up = false;
+    if (wifi_held || R_FAILED(srvIsServiceRegistered(&up, "ndm:u")) || !up) return;
+    Result r = ndmuInit();
+    if (R_SUCCEEDED(r)) {
+        r = NDMU_EnterExclusiveState(NDM_EXCLUSIVE_STATE_INFRASTRUCTURE);
+        if (R_SUCCEEDED(r) && R_FAILED(r = NDMU_LockState())) NDMU_LeaveExclusiveState();
+        if (R_FAILED(r)) ndmuExit();
+    }
+    wifi_held = R_SUCCEEDED(r);
+    if (wifi_held) note("wifi held");
+    else if (r != last) note("wifi hold failed %08lX", r);   /* retried every tick */
+    last = r;
+}
+
+static void wifi_release(void) {
+    if (!wifi_held) return;
+    NDMU_UnlockState();
+    NDMU_LeaveExclusiveState();
+    ndmuExit();
+    wifi_held = false;
+}
+
 static void set_lid(bool shut) {
     if (shut == lid_shut) return;
     lid_shut = shut;
+    if (shut) wifi_hold(); else wifi_release();   /* first: NDM reacts to the same notification */
     note("lid %s", shut ? "shut" : "open");
     if (shut) lid_dark(); else lid_light();
 }
@@ -186,6 +215,7 @@ int main(void) {
     if (run) { fprintf(run, "%lu\n", core_boot_id()); fclose(run); }
 
     Handle notif;
+    srvSetBlockingPolicy(true);   /* a full service port must not stall the sleep replies */
     if (R_FAILED(srvEnableNotification(&notif))) { note("no notifications, exiting"); return 1; }
     static const u32 subs[] = { 0x100, PTMNOTIFID_SLEEP_REQUESTED, PTMNOTIFID_SLEEP_DENIED,
         PTMNOTIFID_SLEEP_ALLOWED, PTMNOTIFID_GOING_TO_SLEEP, PTMNOTIFID_FULLY_WAKING_UP,
@@ -211,10 +241,11 @@ int main(void) {
             continue;
         }
         poll_power();
-        if (lid_shut) lid_dark();
+        if (lid_shut) { wifi_hold(); lid_dark(); }
         if (++ticks % STATUS_TICKS == 0) write_status(svcGetSystemTick() / SYSCLOCK_ARM11);
     }
 
+    wifi_release();
     if (lid_shut) lid_light();
     remove(CORE_RUN);
     svcCloseHandle(notif);

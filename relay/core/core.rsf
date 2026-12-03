@@ -159,6 +159,7 @@ AccessControlInfo:
     - hid:USER
     - soc:U
     - ac:u
+    - ndm:u
     - pm:app
   FileSystemAccess:
     - DirectSdmc

@@ -55,8 +55,18 @@ cmp "$work/big.bin" "$work/sunk.bin" || fail sink lftp content
 [ ! -e "$work/root/install" ] || fail sink wrote a file
 curl -s --ftp-method nocwd -T "$work/big.bin" "$U/install/bad.cia" 2>/dev/null && fail sink refuse
 site=$(curl -s -Q 'SITE PING' "$U/" -o /dev/null -v 2>&1)
-echo "$site" | grep -q '< 200-pong' && echo "$site" | grep -q '< 200 End' || fail site multiline
+if ! { echo "$site" | grep -q '< 200-pong' && echo "$site" | grep -q '< 200 End'; }; then fail site multiline; fi
 log=$(curl -s -Q 'SITE LOG' "$U/" -o /dev/null -v 2>&1)
-echo "$log" | grep -q 'boot' && echo "$log" | grep -q 'install /install/x.cia' || fail site log
+if ! { echo "$log" | grep -q 'boot' && echo "$log" | grep -q 'install /install/x.cia'; }; then fail site log; fi
 curl -s -Q 'SITE NOPE' "$U/" >/dev/null 2>&1 && fail site unknown
+[ "$(curl -s "$U/devZero" | wc -c | tr -d ' ')" = 16777216 ] || fail devzero retr
+curl -s -T "$work/big.bin" "$U/devZero" || fail devzero stor
+[ ! -e "$work/root/devZero" ] || fail devzero wrote a file
+crc=$(python3 -c 'import sys,zlib;print("%08X"%zlib.crc32(open(sys.argv[1],"rb").read()))' "$work/root/3ds/app/a.txt")
+curl -s -Q 'XCRC /3ds/app/a.txt' "$U/" -o /dev/null -v 2>&1 | grep -q "< 250 $crc" || fail xcrc
+curl -s -Q 'HASH /3ds/app/a.txt' "$U/" -o /dev/null -v 2>&1 | grep -qi "< 213 CRC32 0-5 $crc /3ds/app/a.txt" || fail hash
+m=$(curl -s -Q "MLST /3ds/app/a.txt" "$U/" -o /dev/null -v 2>&1); echo "$m" | grep -Eq "^<  type=file;size=5;modify=[0-9]{14}; /3ds/app/a.txt" || { echo "$m" | grep -A3 MLST; fail mlst; }
+lftp -c "set ftp:use-mlsd on; open $U; cls -l /3ds/app" | grep -q a.txt || fail mlsd
+printf x > "$work/root/3ds/app/baddate"
+curl -s "$U/3ds/app/" | grep -q ' 1970 baddate' || fail bad date
 echo ok

@@ -23,6 +23,11 @@
 
 #define MAX_SESSIONS 4
 #define BUF_SIZE     0x10000
+#define SOCK_BUF     0x8000      /* 64 KiB socket buffers stall 3DS uploads; 32 KiB does not (SpeedyFTP measurement) */
+#define RING_SLOTS   4           /* STOR buffers of BUF_SIZE between the socket and the card writer */
+#define DEVZERO      "/devZero"  /* fake file: RETR sends DEVZERO_SIZE zeros, STOR discards, card untouched */
+#define DEVZERO_SIZE (16ull << 20)
+#define TIME_MAX_    253402300799ull   /* 9999-12-31; corrupt card dates beyond it list as 1970 */
 #define LINE_MAX_    1024
 #define PASV_FIRST   5001
 #define PASV_COUNT   100
@@ -119,7 +124,7 @@ static void xfer_end(unsigned id) { if (xfer_id == id) xfer_kind = 0; }
 int ftp_sessions(void) { return sessions; }
 
 static void sock_bufs(int fd) {
-    int sz = BUF_SIZE;
+    int sz = SOCK_BUF;
     setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &sz, sizeof(sz));
     setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sz, sizeof(sz));
 }
@@ -272,18 +277,32 @@ static void finish_data(sess_t *s) {
 static const char *MONTHS[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 
-static int list_line(char *out, size_t cap, const char *sd, const char *name, bool is_dir, u64 size) {
+/* false: no such entry. tm stays 1970 when the card's date is missing or corrupt. */
+static bool file_time(const char *sd, struct tm *tm) {
     u64 mt = 0;
-    struct tm tm = { 0 };
-    time_t t = archive_getmtime(sd, &mt) == 0 ? (time_t)mt : 0;
-    gmtime_r(&t, &tm);
+    bool found = archive_getmtime(sd, &mt) == 0;
+    time_t t = found && mt <= TIME_MAX_ ? (time_t)mt : 0;
+    gmtime_r(&t, tm);
+    return found;
+}
+
+enum { FMT_LIST, FMT_NLST, FMT_MLSD };
+
+static int list_line(char *out, size_t cap, int fmt, const char *sd, const char *name, bool is_dir, u64 size) {
+    if (fmt == FMT_NLST) return snprintf(out, cap, "%s\r\n", name);
+    struct tm tm;
+    file_time(sd, &tm);
+    if (fmt == FMT_MLSD)
+        return snprintf(out, cap, "type=%s;size=%llu;modify=%04d%02d%02d%02d%02d%02d; %s\r\n",
+                        is_dir ? "dir" : "file", (unsigned long long)size, tm.tm_year + 1900, tm.tm_mon + 1,
+                        tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, name);
     /* Directories carry x so an lftp mirror can enter what it creates. */
     return snprintf(out, cap, "%s 1 3DS 3DS %llu %s %2d %5d %s\r\n",
                     is_dir ? "drwxrwxrwx" : "-rw-rw-rw-", (unsigned long long)size, MONTHS[tm.tm_mon % 12],
                     tm.tm_mday, tm.tm_year + 1900, name);
 }
 
-static void cmd_list(sess_t *s, const char *arg, bool names_only) {
+static void cmd_list(sess_t *s, const char *arg, int fmt) {
     while (arg && *arg == '-') {           /* ls flags: "-la", "-a /path" */
         arg = strchr(arg, ' ');
         if (arg) while (*arg == ' ') arg++;
@@ -296,8 +315,7 @@ static void cmd_list(sess_t *s, const char *arg, bool names_only) {
     if (!S_ISDIR(st.st_mode)) {
         if (!open_data(s, "Listing")) return;
         const char *name = strrchr(abs, '/') + 1;
-        int n = names_only ? snprintf(s->buf, BUF_SIZE, "%s\r\n", name)
-                           : list_line(s->buf, BUF_SIZE, sd, name, false, st.st_size);
+        int n = list_line(s->buf, BUF_SIZE, fmt, sd, name, false, st.st_size);
         bool ok = send_all(s->data, s->buf, n);
         finish_data(s);
         reply(s, ok ? "226 Done" : "426 Transfer aborted");
@@ -318,15 +336,15 @@ static void cmd_list(sess_t *s, const char *arg, bool names_only) {
             ok = send_all(s->data, s->buf, used);
             used = 0;
         }
-        if (names_only) {
-            used += snprintf(s->buf + used, BUF_SIZE - used, "%s\r\n", e->d_name);
+        if (fmt == FMT_NLST) {
+            used += list_line(s->buf + used, BUF_SIZE - used, fmt, NULL, e->d_name, false, 0);
             continue;
         }
         snprintf(child, sizeof(child), "%s%s%s", sd, sd[strlen(sd) - 1] == '/' ? "" : "/", e->d_name);
         struct stat cs = { 0 };
         bool dir = e->d_type == DT_DIR;
         if (!dir && stat(child, &cs) != 0) cs.st_size = 0;
-        used += list_line(s->buf + used, BUF_SIZE - used, child, e->d_name, dir, dir ? 0 : cs.st_size);
+        used += list_line(s->buf + used, BUF_SIZE - used, fmt, child, e->d_name, dir, dir ? 0 : cs.st_size);
     }
     closedir(d);
     if (ok && used) ok = send_all(s->data, s->buf, used);
@@ -334,12 +352,28 @@ static void cmd_list(sess_t *s, const char *arg, bool names_only) {
     reply(s, ok ? "226 Done" : "426 Transfer aborted");
 }
 
+static void retr_zero(sess_t *s, u64 rest) {
+    if (!open_data(s, "Sending zeros")) return;
+    unsigned id = xfer_begin(1, rest < DEVZERO_SIZE ? DEVZERO_SIZE - rest : 0);
+    memset(s->buf, 0, BUF_SIZE);
+    bool ok = true;
+    for (u64 left = rest < DEVZERO_SIZE ? DEVZERO_SIZE - rest : 0; ok && left; ) {
+        size_t n = left < BUF_SIZE ? (size_t)left : BUF_SIZE;
+        ok = send_all(s->data, s->buf, n);
+        left -= n;
+    }
+    xfer_end(id);
+    finish_data(s);
+    reply(s, ok ? "226 Done" : "426 Transfer aborted");
+}
+
 static void cmd_retr(sess_t *s, const char *arg) {
     char abs[PATH_MAX], sd[PATH_MAX + 8];
     resolve_sd(s, arg, abs, sd);
-    int fd = open(sd, O_RDONLY);
     u64 rest = s->rest;
     s->rest = 0;
+    if (!strcmp(abs, DEVZERO)) { retr_zero(s, rest); return; }
+    int fd = open(sd, O_RDONLY);
     if (fd < 0) { close_fd(&s->pasv); reply(s, "550 %s", strerror(errno)); return; }
     if (rest && lseek(fd, (off_t)rest, SEEK_SET) < 0) {
         close(fd); close_fd(&s->pasv); reply(s, "550 Seek failed"); return;
@@ -361,43 +395,104 @@ static void cmd_retr(sess_t *s, const char *arg) {
     reply(s, ok ? "226 Done" : "426 Transfer aborted");
 }
 
+/* Where an upload's bytes go: the host sink, a card file, or nowhere (fd -1, DEVZERO). */
+typedef struct {
+    bool take;
+    void *ctx;
+    int fd;
+} dest_t;
+
+static bool dest_put(const dest_t *d, const char *p, size_t n) {
+    if (d->take) return hooks->sink_write(d->ctx, p, n);
+    return d->fd < 0 || write(d->fd, p, n) == (ssize_t)n;
+}
+
+/* Card writer for one upload. The session fills slots from the socket and this thread empties
+ * them, so a slow SD write (hundreds of ms) never leaves the socket unread and the TCP window
+ * open. A slot of length 0 is the end mark. */
+typedef struct {
+    const dest_t *dest;
+    char *slot[RING_SLOTS];
+    size_t len[RING_SLOTS];
+    LightSemaphore full, empty;
+    volatile bool failed;
+} ring_t;
+
+static void ring_writer(void *arg) {
+    ring_t *r = arg;
+    for (int i = 0;; i = (i + 1) % RING_SLOTS) {
+        LightSemaphore_Acquire(&r->full, 1);
+        if (!r->len[i]) break;
+        if (!r->failed && !dest_put(r->dest, r->slot[i], r->len[i])) r->failed = true;
+        LightSemaphore_Release(&r->empty, 1);
+    }
+}
+
+/* Hands the filled slot to the writer and takes the next free one, or writes it here when there
+ * is no writer. false: the card or sink refused data. */
+static bool stor_flush(ring_t *r, Thread writer, int *slot, char **cur, size_t have) {
+    if (!writer) return dest_put(r->dest, *cur, have);
+    r->len[*slot] = have;
+    LightSemaphore_Release(&r->full, 1);
+    *slot = (*slot + 1) % RING_SLOTS;
+    LightSemaphore_Acquire(&r->empty, 1);
+    *cur = r->slot[*slot];
+    return !r->failed;
+}
+
 static void cmd_stor(sess_t *s, const char *arg) {
     char abs[PATH_MAX], sd[PATH_MAX + 8];
     resolve_sd(s, arg, abs, sd);
     u64 rest = s->rest;
     s->rest = 0;
+    bool zero = !strcmp(abs, DEVZERO);
 
     /* A host sink takes the stream instead of a file, e.g. a CIA straight into the installer. */
-    void *ctx = NULL;
+    dest_t d = { false, NULL, -1 };
     const char *err = NULL;
-    int take = hooks && hooks->sink_open ? hooks->sink_open(abs, &ctx, &err) : 0;
+    int take = !zero && hooks && hooks->sink_open ? hooks->sink_open(abs, &d.ctx, &err) : 0;
+    d.take = take > 0;
     if (take < 0 || (take && rest)) {
-        if (take) hooks->sink_close(ctx, 0);
+        if (take > 0) hooks->sink_close(d.ctx, 0);
         close_fd(&s->pasv);
         reply(s, "550 %s", take < 0 && err ? err : "Cannot resume this upload");
         return;
     }
-    int fd = -1;
-    if (!take) {
-        fd = open(sd, O_WRONLY | O_CREAT | (rest ? 0 : O_TRUNC), 0666);
-        if (fd < 0) { close_fd(&s->pasv); reply(s, "550 %s", strerror(errno)); return; }
-        if (rest && lseek(fd, (off_t)rest, SEEK_SET) < 0) {
-            close(fd); close_fd(&s->pasv); reply(s, "550 Seek failed"); return;
+    if (!take && !zero) {
+        d.fd = open(sd, O_WRONLY | O_CREAT | (rest ? 0 : O_TRUNC), 0666);
+        if (d.fd < 0) { close_fd(&s->pasv); reply(s, "550 %s", strerror(errno)); return; }
+        if (rest && lseek(d.fd, (off_t)rest, SEEK_SET) < 0) {
+            close(d.fd); close_fd(&s->pasv); reply(s, "550 Seek failed"); return;
         }
     }
     if (!open_data(s, "Receiving")) {
-        if (take) hooks->sink_close(ctx, 0); else close(fd);
+        if (take) hooks->sink_close(d.ctx, 0); else if (d.fd >= 0) close(d.fd);
         return;
     }
-    note(take ? "install" : "put", abs);
+    note(take ? "install" : zero ? "zero" : "put", abs);
     unsigned id = xfer_begin(2, 0);   /* clients send no size ahead of STOR */
-    bool ok = true;
-    /* Fills the buffer before each card write: recv hands over a packet or two at a time,
+
+    /* No memory or no thread: the session writes the card itself between reads. */
+    ring_t r = { .dest = &d };
+    char *mem = malloc(RING_SLOTS * BUF_SIZE);
+    Thread writer = NULL;
+    if (mem) {
+        for (int i = 0; i < RING_SLOTS; i++) r.slot[i] = mem + i * BUF_SIZE;
+        LightSemaphore_Init(&r.empty, RING_SLOTS - 1, RING_SLOTS);   /* slot 0 is the session's */
+        LightSemaphore_Init(&r.full, 0, RING_SLOTS);
+        writer = threadCreate(ring_writer, &r, STACK_SIZE, thread_prio < 0x3F ? thread_prio + 1 : thread_prio, -2, false);
+        if (!writer) { free(mem); mem = NULL; }
+    }
+    int slot = 0;
+    char *cur = writer ? r.slot[0] : s->buf;
+
+    /* Fills a whole slot before each card write: recv hands over a packet or two at a time,
      * and one FS call per packet is what makes an upload slow. */
+    bool ok = true;
     size_t have = 0;
     int stalled_ms = 0;
     for (;;) {
-        ssize_t n = recv(s->data, s->buf + have, BUF_SIZE - have, 0);
+        ssize_t n = recv(s->data, cur + have, BUF_SIZE - have, 0);
         if (n < 0) {
             if ((errno != EAGAIN && errno != EWOULDBLOCK) || !running || ++stalled_ms > RECV_STALL_MS) {
                 ok = false; break;
@@ -408,25 +503,63 @@ static void cmd_stor(sess_t *s, const char *arg) {
         stalled_ms = 0;
         have += (size_t)n;
         __atomic_add_fetch(&total_rx, (unsigned long long)n, __ATOMIC_RELAXED);
-        if (n == 0 || have == BUF_SIZE) {
-            if (have && !(take ? hooks->sink_write(ctx, s->buf, have) : write(fd, s->buf, have) == (ssize_t)have)) {
-                ok = false; break;
-            }
-            have = 0;
-            if (n == 0) break;
-        }
+        if (n && have < BUF_SIZE) continue;
+        if (have && !stor_flush(&r, writer, &slot, &cur, have)) ok = false;
+        have = 0;
+        if (!ok || n == 0) break;
     }
+    /* A dropped upload still writes what arrived, so the client can resume with REST. */
+    if (have && !take) stor_flush(&r, writer, &slot, &cur, have);
     close_fd(&s->data);
+    if (writer) {
+        r.len[slot] = 0;
+        LightSemaphore_Release(&r.full, 1);
+        threadJoin(writer, U64_MAX);
+        threadFree(writer);
+        if (r.failed) ok = false;
+        free(mem);
+    }
     xfer_end(id);
     if (take) {
-        err = hooks->sink_close(ctx, ok);
+        err = hooks->sink_close(d.ctx, ok);
         if (ok && err) ok = false;
         if (!ok) ftp_log("install failed: %s", err ? err : "transfer");
         reply(s, ok ? "226 Installed" : "426 %s", err ? err : "Transfer failed");
         return;
     }
-    if (close(fd) != 0) ok = false;
+    if (d.fd >= 0 && close(d.fd) != 0) ok = false;
     reply(s, ok ? "226 Done" : "426 Transfer failed");
+}
+
+static u32 crc_table[256];   /* filled by ftp_start, before any session */
+
+static void crc_init(void) {
+    for (u32 i = 0; i < 256; i++) {
+        u32 x = i;
+        for (int k = 0; k < 8; k++) x = x & 1 ? 0xEDB88320u ^ (x >> 1) : x >> 1;
+        crc_table[i] = x;
+    }
+}
+
+/* XCRC <path> -> "250 <CRC32>"; HASH <path> -> "213 CRC32 0-<size> <crc> <path>". Whole file only.
+ * Runs on the session's own thread, so other sessions keep moving meanwhile. */
+static void cmd_crc(sess_t *s, const char *arg, bool hash) {
+    char abs[PATH_MAX], sd[PATH_MAX + 8];
+    resolve_sd(s, arg, abs, sd);
+    int fd = open(sd, O_RDONLY);
+    if (fd < 0) { reply(s, "550 %s", strerror(errno)); return; }
+    u32 c = 0xFFFFFFFFu;
+    u64 size = 0;
+    ssize_t n;
+    while ((n = read(fd, s->buf, BUF_SIZE)) > 0) {
+        for (ssize_t i = 0; i < n; i++) c = crc_table[(c ^ (unsigned char)s->buf[i]) & 0xff] ^ (c >> 8);
+        size += (u64)n;
+    }
+    close(fd);
+    if (n < 0) { reply(s, "550 Read failed"); return; }
+    c = ~c;
+    if (hash) reply(s, "213 CRC32 0-%llu %08lx %s", (unsigned long long)size, (unsigned long)c, abs);
+    else reply(s, "250 %08lX", (unsigned long)c);
 }
 
 /* Multi-line text goes out as "code-first", " middle", "code End". */
@@ -476,18 +609,24 @@ static void cmd_simple(sess_t *s, const char *cmd, const char *arg) {
         reply(s, "257 \"%s\" is the current directory", q);
     } else if (!strcmp(cmd, "SIZE")) {
         resolve_sd(s, arg, abs, sd);
-        if (stat(sd, &st) == 0 && !S_ISDIR(st.st_mode)) reply(s, "213 %llu", (unsigned long long)st.st_size);
+        if (!strcmp(abs, DEVZERO)) reply(s, "213 %llu", DEVZERO_SIZE);
+        else if (stat(sd, &st) == 0 && !S_ISDIR(st.st_mode)) reply(s, "213 %llu", (unsigned long long)st.st_size);
         else reply(s, "550 No such file");
     } else if (!strcmp(cmd, "MDTM")) {
         resolve_sd(s, arg, abs, sd);
-        u64 mt;
-        if (archive_getmtime(sd, &mt) == 0) {
-            time_t t = (time_t)mt;
-            struct tm tm;
-            gmtime_r(&t, &tm);
+        struct tm tm;
+        if (file_time(sd, &tm)) {
             reply(s, "213 %04d%02d%02d%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
                   tm.tm_hour, tm.tm_min, tm.tm_sec);
         } else reply(s, "550 No such file");
+    } else if (!strcmp(cmd, "MLST")) {
+        resolve_sd(s, arg, abs, sd);
+        if (stat(sd, &st) != 0) { reply(s, "550 No such file"); return; }
+        bool dir = S_ISDIR(st.st_mode);
+        int n = snprintf(s->buf, BUF_SIZE, "250-Listing\r\n ");
+        n += list_line(s->buf + n, BUF_SIZE - n, FMT_MLSD, sd, abs, dir, dir ? 0 : st.st_size);
+        n += snprintf(s->buf + n, BUF_SIZE - n, "250 End\r\n");
+        send_all(s->ctrl, s->buf, n);
     } else if (!strcmp(cmd, "DELE")) {
         resolve_sd(s, arg, abs, sd);
         if (unlink(sd) == 0) { note("rm", abs); reply(s, "250 Deleted"); } else reply(s, "550 %s", strerror(errno));
@@ -511,10 +650,12 @@ static void cmd_simple(sess_t *s, const char *cmd, const char *arg) {
         s->rest = strtoull(arg, NULL, 10);
         reply(s, "350 Restarting at %llu", (unsigned long long)s->rest);
     } else if (!strcmp(cmd, "FEAT")) {
-        reply(s, "211-Features:\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n UTF8\r\n SITE\r\n211 End");
+        reply(s, "211-Features:\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n UTF8\r\n SITE\r\n"
+              " MLST type*;size*;modify*;\r\n HASH CRC32*\r\n XCRC\r\n211 End");
     } else if (!strcmp(cmd, "USER")) reply(s, "230 Logged in");
     else if (!strcmp(cmd, "PASS")) reply(s, "230 Logged in");
     else if (!strcmp(cmd, "SYST")) reply(s, "215 UNIX Type: L8");
+    else if (!strcmp(cmd, "OPTS") && !strncasecmp(arg, "HASH", 4)) reply(s, "200 CRC32");
     else if (!strcmp(cmd, "TYPE") || !strcmp(cmd, "MODE") || !strcmp(cmd, "STRU") || !strcmp(cmd, "OPTS"))
         reply(s, "200 OK");
     else if (!strcmp(cmd, "NOOP")) reply(s, "200 OK");
@@ -535,8 +676,11 @@ static bool dispatch(sess_t *s, char *line) {
     else if (!strcmp(line, "EPSV")) {
         if (!strcasecmp(arg, "ALL")) reply(s, "200 OK"); else open_pasv(s, true);
     }
-    else if (!strcmp(line, "LIST")) cmd_list(s, arg, false);
-    else if (!strcmp(line, "NLST")) cmd_list(s, arg, true);
+    else if (!strcmp(line, "LIST")) cmd_list(s, arg, FMT_LIST);
+    else if (!strcmp(line, "NLST")) cmd_list(s, arg, FMT_NLST);
+    else if (!strcmp(line, "MLSD")) cmd_list(s, arg, FMT_MLSD);
+    else if (!strcmp(line, "XCRC")) cmd_crc(s, arg, false);
+    else if (!strcmp(line, "HASH")) cmd_crc(s, arg, true);
     else if (!strcmp(line, "RETR")) cmd_retr(s, arg);
     else if (!strcmp(line, "STOR")) cmd_stor(s, arg);
     else if (!strcmp(line, "SITE")) cmd_site(s, arg);
@@ -640,6 +784,7 @@ static void listen_loop(void *unused) {
 int ftp_start(int prio, const char *banner) {
     if (listener) return 0;
     snprintf(banner_line, sizeof(banner_line), "220 %s", banner);
+    crc_init();
     running = true;
     thread_prio = prio;
     listener = threadCreate(listen_loop, NULL, STACK_SIZE, prio, -2, false);

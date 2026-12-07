@@ -142,17 +142,21 @@ static void wifi_release(void) {
     wifi_held = false;
 }
 
-static void set_lid(bool shut) {
+/* how: "" from the 0x213/0x214 notification, " (polled)" from the shell state read each tick,
+ * which catches a notification NS never sent. */
+static void set_lid(bool shut, const char *how) {
     if (shut == lid_shut) return;
     lid_shut = shut;
     if (shut) wifi_hold(); else wifi_release();   /* first: NDM reacts to the same notification */
-    note("lid %s", shut ? "shut" : "open");
+    note("lid %s%s", shut ? "shut" : "open", how);
     if (shut) lid_dark(); else lid_light();
 }
 
 static void poll_power(void) {
     bool adapter = docked;
-    if (R_SUCCEEDED(ptmuInit())) { PTMU_GetAdapterState(&adapter); ptmuExit(); }
+    u8 shell = !lid_shut;
+    if (R_SUCCEEDED(ptmuInit())) { PTMU_GetAdapterState(&adapter); PTMU_GetShellState(&shell); ptmuExit(); }
+    set_lid(!shell, " (polled)");
     if (adapter != docked) { docked = adapter; note("%s", docked ? "docked" : "undocked"); }
     if (R_SUCCEEDED(mcuHwcInit())) { MCUHWC_GetBatteryLevel(&battery); mcuHwcExit(); }
 }
@@ -223,10 +227,7 @@ int main(void) {
         PTMNOTIFID_BATTERY_VERY_LOW, PTMNOTIFID_BATTERY_LOW, 0x213, 0x214 };
     for (size_t i = 0; i < sizeof(subs) / sizeof(subs[0]); i++) srvSubscribe(subs[i]);
 
-    u8 shell = 1;
-    if (R_SUCCEEDED(ptmuInit())) { PTMU_GetShellState(&shell); ptmuExit(); }
-    poll_power();
-    set_lid(!shell);
+    poll_power();   /* also reads the lid */
 
     int ticks = 0;
     for (bool running = true; running;) {
@@ -235,8 +236,8 @@ int main(void) {
             if (R_FAILED(srvReceiveNotification(&id))) continue;
             if (id == 0x100 || id == PTMNOTIFID_SHUTDOWN) { note("stop %03lX", id); running = false; }
             else if (id >= PTMNOTIFID_SLEEP_REQUESTED && id <= PTMNOTIFID_HALF_AWAKE) on_sleep(id);
-            else if (id == 0x213) set_lid(false);   /* shell opened, also fired at system init */
-            else if (id == 0x214) set_lid(true);    /* shell closed */
+            else if (id == 0x213) set_lid(false, "");   /* shell opened, also fired at system init */
+            else if (id == 0x214) set_lid(true, "");    /* shell closed */
             else if (id == PTMNOTIFID_BATTERY_LOW || id == PTMNOTIFID_BATTERY_VERY_LOW) note("battery low %03lX", id);
             continue;
         }

@@ -149,7 +149,7 @@ int main(void) {
     if (!socbuf || R_FAILED(socInit(socbuf, SOC_SIZE))) { status(false, "soc failed"); return 1; }
 
     char line[48];
-    if (ts_node_start("sdmc:" TS_DIR, "sdmc:" TS_KEY, "trey") != 0) {
+    if (ts_node_start("sdmc:" TS_DIR, "sdmc:" TS_KEY, "centrair") != 0) {
         ts_node_line(line, sizeof line);   /* the reason */
         status(false, line);
         socExit();

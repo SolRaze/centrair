@@ -1,6 +1,6 @@
 relay
 
-trey's console app + Luma plugin | fork of ArticBaseServer v1.2.0 | github.com/azahar-emu/ArticBaseServer
+centrair's console app + Luma plugin | fork of ArticBaseServer v1.2.0 | github.com/azahar-emu/ArticBaseServer
 
 parts
 - app/ Relay launcher, citro2d menu | FTP on 5000 | rows broadcast | saves, inbox | wifi, update, theme | saves page: sync, per-title backups, restore

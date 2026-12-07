@@ -67,7 +67,7 @@ int main(int argc, char **argv) {
 
     microlink_config_t cfg = {
         .auth_key = key,
-        .device_name = argc > 3 ? argv[3] : "trey-mac-test",
+        .device_name = argc > 3 ? argv[3] : "centrair-mac-test",
         .enable_derp = true,
         .enable_stun = true,
         .enable_disco = true,

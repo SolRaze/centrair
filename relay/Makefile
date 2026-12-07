@@ -25,11 +25,11 @@ all:
 	cp tsmod/tsmod.cxi app/data/tsmod.bin
 	$(MAKE) -C app cia $(VERSIONS)
 
-# Uploads this build as the latest GitHub release of SolRaze/trey, where the app's updater looks
+# Uploads this build as the latest GitHub release of SolRaze/centrair, where the app's updater looks
 # (update.hpp UPDATE_BASE). Tag relay-<yymmddhhmm>; the tree should be committed and pushed first.
 release: all
 	mkdir -p /tmp/relay-release && echo '$(BUILD)' > /tmp/relay-release/build
-	gh release create relay-$(lastword $(subst @, ,$(BUILD))) app/relay.cia /tmp/relay-release/build --repo SolRaze/trey \
+	gh release create relay-$(lastword $(subst @, ,$(BUILD))) app/relay.cia /tmp/relay-release/build --repo SolRaze/centrair \
 		--title 'relay $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_REVISION)' --notes '$(BUILD)' --latest
 	rm -rf /tmp/relay-release
 

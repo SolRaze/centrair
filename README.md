@@ -1,10 +1,10 @@
-trey
+centrair
 
 Old 3DS on Luma3DS driven from a Mac | Relay app on the console | Azahar streams its games over Artic Base
 
 contents
 - relay/ console app + Luma plugin, fork of ArticBaseServer | FTP server, SITE commands, CIA install, save sync, updates from this repo's releases
-- trey/ Mac CLI | files over FTP | SITE commands | screenshots | CIA install | 3dslink | input over Rosalina InputRedirection | `trey --help`
+- centrair/ Mac CLI | files over FTP | SITE commands | screenshots | CIA install | 3dslink | input over Rosalina InputRedirection | `centrair --help`
 - flac-scan.py/ FLAC on the card above 16-bit 48 kHz, the Old 3DS limit
 
 relay
@@ -15,7 +15,7 @@ settings page | icon tiles Wi-Fi, Update | Theme, Clock
   needs Luma `enable_external_firm_and_modules = 1` | denies sleep | lid shut: backlights and every LED but Wi-Fi off | lid open restores
   `/3ds/relay/core.status` every 6 s: memory per region, SD, NAND, battery, docked, lid | events in `core.log`
   L+R held skips it | at most two starts per boot | `0xF0E7` unique id, low byte 02 or PM panics
-- sync/ every installed app's save and extdata both ways with `sdmc:/3ds/relay/saves/<TID>.sav` `.ext` | last synced hash per title in `sdmc:/3ds/relay/sync` | one side changed = it wins | both changed = console wins | runs at launch, before Broadcast, Sync now | computer side `trey saves pull|push`
+- sync/ every installed app's save and extdata both ways with `sdmc:/3ds/relay/saves/<TID>.sav` `.ext` | last synced hash per title in `sdmc:/3ds/relay/sync` | one side changed = it wins | both changed = console wins | runs at launch, before Broadcast, Sync now | computer side `centrair saves pull|push`
 - backups/ replaced copy kept as `saves/old/<TID>/<YYYYMMDD-HHMMSS>.sav` `.ext` | newest 10 per kind | stamp from the console clock
 - saves page/ Sync now | titles by name, copy time | A opens backups | A twice restores one | console's copy kept as a backup first | `saves/in/<TID>.sav` `.ext` always wins, same path
 - limits/ archive over half the free heap skipped, logged, ~12 MB | extdata id from the title's exheader by AM, unique id when AM has none | unreadable `saves/in` copy renamed `.bad` | unreadable store copy kept as a backup, console's copy sent
@@ -27,9 +27,9 @@ settings page | icon tiles Wi-Fi, Update | Theme, Clock
 - https/ libcurl + mbedTLS, roots embedded at build | the console's own TLS fails GitHub's handshake
 - build/ devkitPro 3ds-dev + 3ds-curl | `3gxtool` `bannertool` `makerom` on PATH | `make -C relay` | `make -C relay release` uploads
 - build id/ `<commit>[+]@<yymmddhhmm>` | `+` dirty tree | stamp orders updates
-- SITE/ `trey site help` | SYNC INBOX UPDATE CLOCK run Sync now, Inbox, Update, Clock remotely | FETCH <url> downloads and installs a CIA | UNINSTALL <id> | one request waits at a time, a second answers 450 busy | WIFI <1-3> <name> [password] %XX-escaped, `trey wifi` asks the password
+- SITE/ `centrair site help` | SYNC INBOX UPDATE CLOCK run Sync now, Inbox, Update, Clock remotely | FETCH <url> downloads and installs a CIA | UNINSTALL <id> | one request waits at a time, a second answers 450 busy | WIFI <1-3> <name> [password] %XX-escaped, `centrair wifi` asks the password
 - screens/ off after 20 s idle with an FTP client | off while the lid is closed, FTP keeps running | `SITE LIGHT` shares the state | any button lights them, that press does nothing else
-- input/ UDP 4950, Rosalina InputRedirection's packet | buttons and touch on Relay's pages, `trey press` `trey touch` | Rosalina holding the port takes it instead
+- input/ UDP 4950, Rosalina InputRedirection's packet | buttons and touch on Relay's pages, `centrair press` `centrair touch` | Rosalina holding the port takes it instead
 - jobs/ sync, inbox, update, clock, restore on a worker thread below FTP | menu and transfers keep running
 - themes/ `mono` | `memcard` | choice in `sdmc:/3ds/relay/theme`
 

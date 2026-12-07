@@ -1,4 +1,4 @@
-"""FLAC formats on trey's /music, one track per album folder, from each file's 42-byte STREAMINFO header.
+"""FLAC formats on centrair's /music, one track per album folder, from each file's 42-byte STREAMINFO header.
 
 Listing by `lftp find`, header by `curl -r 0-41`. Old 3DS plays 16-bit up to 48 kHz; anything above is printed.
 Run: python3 -I flac-scan.py

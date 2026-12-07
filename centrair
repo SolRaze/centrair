@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Drive trey (the 3DS) from the Mac: files over the Relay app's FTP, launch over 3dslink, input over Rosalina InputRedirection.
+"""Drive centrair (the 3DS) from the Mac: files over the Relay app's FTP, launch over 3dslink, input over Rosalina InputRedirection.
 
-  trey ls [path]                 list a card directory
-  trey get <remote> [local]      download
-  trey put <local> <remote>      upload
-  trey rm <remote>...            delete files or directories
-  trey ftp <lftp commands>       anything else, e.g. trey ftp 'mirror /luma ./luma'
-  trey site <verb> [args]        relay SITE command: help stat shot log light titles launch play reboot poweroff
+  centrair ls [path]                 list a card directory
+  centrair get <remote> [local]      download
+  centrair put <local> <remote>      upload
+  centrair rm <remote>...            delete files or directories
+  centrair ftp <lftp commands>       anything else, e.g. centrair ftp 'mirror /luma ./luma'
+  centrair site <verb> [args]        relay SITE command: help stat shot log light titles launch play reboot poweroff
                                  fetch <url> (download and install a CIA) uninstall <id>
-  trey wifi <1-3> <name>         save that Wi-Fi connection and connect; asks the password, empty = open
-  trey shot [dir]                relay screenshot of both screens as PNG, default /tmp
-  trey install <file.cia>        relay app only: stream into the installer, no FBI
-  trey saves pull|push [dir] [-f]  save copies in /3ds/relay/saves <-> dir, default ./saves
+  centrair wifi <1-3> <name>         save that Wi-Fi connection and connect; asks the password, empty = open
+  centrair shot [dir]                relay screenshot of both screens as PNG, default /tmp
+  centrair install <file.cia>        relay app only: stream into the installer, no FBI
+  centrair saves pull|push [dir] [-f]  save copies in /3ds/relay/saves <-> dir, default ./saves
                                  push runs Sync saves after; -f puts them in saves/in, which always
                                  overwrite the console's save (old one kept in saves/old/<TID>)
-  trey run <app.3dsx> [args]     send and start; Homebrew Launcher must be on its Y netloader screen
-  trey press <btn>... [-t ms]    tap buttons together: a b x y l r up down left right start select
+  centrair run <app.3dsx> [args]     send and start; Homebrew Launcher must be on its Y netloader screen
+  centrair press <btn>... [-t ms]    tap buttons together: a b x y l r up down left right start select
                                  refuses START while Relay answers (START quits it); -f overrides
-  trey touch <x> <y> [-t ms]     tap bottom screen, 320x240
-  trey home | trey power         HOME button, power button (power menu)
+  centrair touch <x> <y> [-t ms]     tap bottom screen, 320x240
+  centrair home | centrair power         HOME button, power button (power menu)
 
 Relay must be open on the 3DS. press/touch drive Relay's pages directly; outside Relay, and for
 home/power, they need Rosalina > Miscellaneous options > InputRedirection started; it resets every
-boot. TREY_HOST overrides the address.
+boot. CENTRAIR_HOST overrides the address.
 """
 import ftplib
 import getpass
@@ -33,7 +33,7 @@ import sys
 import time
 import urllib.parse
 
-HOST = os.environ.get("TREY_HOST", "5.0.0.8")
+HOST = os.environ.get("CENTRAIR_HOST", "5.0.0.9")
 FTP = f"ftp://{HOST}:5000"
 IR_PORT = 4950
 SAVES = "/3ds/relay/saves"
@@ -114,7 +114,7 @@ def main(argv):
         return 0
     if cmd == "wifi":
         if len(args) != 2 or args[0] not in ("1", "2", "3"):
-            sys.exit("trey wifi <1-3> <name>")
+            sys.exit("centrair wifi <1-3> <name>")
         pw = getpass.getpass("Password, empty for an open network: ")
         enc = lambda t: urllib.parse.quote(t, safe="")
         print(site("WIFI", args[0], enc(args[1]), *([enc(pw)] if pw else [])))
@@ -125,7 +125,7 @@ def main(argv):
         with ftplib.FTP() as f:
             f.connect(HOST, 5000, timeout=20)
             for name in ("top", "bottom"):
-                bmp = os.path.join(out, f"trey-{name}.bmp")
+                bmp = os.path.join(out, f"centrair-{name}.bmp")
                 with open(bmp, "wb") as fh:
                     f.retrbinary(f"RETR /3ds/relay/{name}.bmp", fh.write)
                 png = bmp[:-3] + "png"
@@ -178,7 +178,7 @@ def main(argv):
     if cmd in ("home", "power"):
         tap(100, special=HOME if cmd == "home" else POWER)
         return 0
-    sys.exit(f"unknown command {cmd!r}; trey --help")
+    sys.exit(f"unknown command {cmd!r}; centrair --help")
 
 
 if __name__ == "__main__":

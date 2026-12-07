@@ -43,7 +43,7 @@ GFXBUILD	:=	$(BUILD)
 
 APP_TITLE	:=	Relay
 APP_DESCRIPTION	:=	FTP and game broadcast
-APP_AUTHOR	:=	trey
+APP_AUTHOR	:=	centrair
 ICON		:=	resources/icon.png
 
 VERSION_MAJOR	?=	1

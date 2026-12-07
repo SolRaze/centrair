@@ -16,7 +16,7 @@
 #include "saves.hpp"
 
 // Two-way sync between each title's save and extdata and their packed copies on the card,
-// sdmc:/3ds/relay/saves/<TID>.sav and <TID>.ext, which a computer reads and writes over FTP (`trey saves`).
+// sdmc:/3ds/relay/saves/<TID>.sav and <TID>.ext, which a computer reads and writes over FTP (`centrair saves`).
 // sdmc:/3ds/relay/sync/<TID> (save) and <TID>.ext hold the hash both sides had after the last sync, so
 // each side's change since then is known: one side changed = that side wins; both changed, or never
 // synced = the console wins. Whatever gets replaced is kept first as saves/old/<TID>/<stamp>.sav|.ext,

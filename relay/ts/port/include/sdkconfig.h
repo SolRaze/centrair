@@ -16,7 +16,7 @@
 #define CONFIG_ML_UDP_RX_TASK_PRIO 7
 #define CONFIG_ML_STOP_TIMEOUT_MS 30000
 #define CONFIG_ML_LOG_LEVEL 2
-#define CONFIG_ML_DEVICE_NAME "trey"
+#define CONFIG_ML_DEVICE_NAME "centrair"
 #define CONFIG_ML_CTRL_HOST "controlplane.tailscale.com"
 #define CONFIG_ML_CTRL_NOISE_PUBKEY_HEX ""
 #define CONFIG_ML_CTRL_TLS_VERIFY_CERT 1

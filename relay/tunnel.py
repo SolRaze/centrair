@@ -6,7 +6,7 @@
   --secret   file holding the console's shared secret, the same text as sdmc:/3ds/relay/tunnel's
              `secret` line; trailing whitespace ignored
   --tunnel   where the console connects, default 127.0.0.1:8741
-  --ftp      where FTP clients connect, default 127.0.0.1:5000; `trey` reaches it by TREY_HOST
+  --ftp      where FTP clients connect, default 127.0.0.1:5000; `centrair` reaches it by CENTRAIR_HOST
   --tls      the broker terminates TLS itself (LAN test with a self-signed pair, console pins it);
              without it the tunnel port is plain TCP and must only be reached through a
              TLS-terminating front (Tailscale Funnel --tls-terminated-tcp), so it binds loopback

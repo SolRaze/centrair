@@ -2,9 +2,9 @@
 
 #include <stddef.h>
 
-// The latest GitHub release of SolRaze/trey carries `build` (the id) and `relay.cia`; `make release`
+// The latest GitHub release of SolRaze/centrair carries `build` (the id) and `relay.cia`; `make release`
 // uploads both. Public repo, so no token on the console.
-#define UPDATE_BASE "https://github.com/SolRaze/trey/releases/latest/download/"
+#define UPDATE_BASE "https://github.com/SolRaze/centrair/releases/latest/download/"
 
 enum class UpdateResult { Current, Newer, Installed, Failed };
 

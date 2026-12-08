@@ -286,8 +286,8 @@ static int site_launch(const char *arg, char *out, size_t cap) {
     ftp_log("launch %016llX", tid);
     u64 self = 0;
     APT_GetProgramID(&self);
-    if (tid == self) snprintf(out, cap, "Relaunching Relay; FTP returns as \"trey relay\"");
-    else snprintf(out, cap, "Arming broadcast, then starting %016llX; FTP returns as \"trey broadcast\"", tid);
+    if (tid == self) snprintf(out, cap, "Relaunching Relay; FTP returns as \"centrair relay\"");
+    else snprintf(out, cap, "Arming broadcast, then starting %016llX; FTP returns as \"centrair broadcast\"", tid);
     return 200;
 }
 

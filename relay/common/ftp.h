@@ -13,7 +13,7 @@ extern "C" {
 
 /* Starts the listener thread. socInit must already have run. prio: thread priority, larger = lower.
  * banner: 220 greeting text; Azahar's launcher (Code/artic) tells app from plugin by its prefix,
- * "220 trey relay" or "220 trey broadcast", so those keep the old device name. */
+ * "220 centrair relay" or "220 centrair broadcast"; change both sides together. */
 int ftp_start(int prio, const char *banner);
 /* Stops the listener and waits up to 10 s for every session to leave. false: a session is still
  * running, so socExit must not run, else its next socket call reads a removed devoptab and crashes. */

@@ -250,7 +250,7 @@ void Main() {
         svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
         // Below the Artic server and the UI loop: FTP must never starve the broadcast.
         site_init(false);
-        if (ftp_start(prio + 2, "trey broadcast") != 0)
+        if (ftp_start(prio + 2, "centrair broadcast") != 0)
             logger.Error("FTP: Cannot start");
         else {
             struct in_addr host_id;

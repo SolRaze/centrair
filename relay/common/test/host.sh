@@ -27,7 +27,7 @@ static int sopen(const char *abs, void **ctx, const char **err) {
 static int swrite(void *ctx, const void *p, size_t n) { return fwrite(p, 1, n, ctx) == n; }
 static const char *sclose(void *ctx, int ok) { fclose(ctx); return ok ? NULL : "aborted"; }
 static const ftp_hooks_t hooks = { site, sopen, swrite, sclose };
-int main(void) { ftp_set_hooks(&hooks); ftp_log("boot"); ftp_start(0, "trey test"); pause(); }
+int main(void) { ftp_set_hooks(&hooks); ftp_log("boot"); ftp_start(0, "centrair test"); pause(); }
 C
 cc -O1 -w -I"$here/inc" -I"$here/.." -DFTP_PORT=5099 -DSD_PREFIX="\"$work/root\"" -DSUNK="\"$work/sunk.bin\"" \
    "$here/../ftp.c" "$work/main.c" -o "$work/ftpd" -lpthread

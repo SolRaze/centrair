@@ -610,7 +610,7 @@ int main(int argc, char* argv[]) {
         s32 prio = 0;
         svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
         site_init(true);
-        socOk = ftp_start(prio + 1, "trey relay") == 0;
+        socOk = ftp_start(prio + 1, "centrair relay") == 0;
         if (socOk) tunnel_start(prio + 1);
     }
     coreStart();   // after ftp_start: its outcome goes to the FTP log

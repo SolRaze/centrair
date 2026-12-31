@@ -149,7 +149,7 @@ def main(argv):
     if cmd == "ftp":
         return lftp(" ".join(args))
     if cmd == "run":
-        tool = os.path.join(os.environ.get("DEVKITPRO", "/opt/devkitpro"), "tools/bin/3dslink")
+        tool = "3dslink"
         extra = ["--args", *args[1:]] if len(args) > 1 else []
         return subprocess.run([tool, "-a", HOST, args[0], *extra]).returncode
     if cmd == "press":
